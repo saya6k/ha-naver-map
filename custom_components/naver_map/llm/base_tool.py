@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
 from custom_components.naver_map.const import DOMAIN
-from custom_components.naver_map.services import NaverClients
+from custom_components.naver_map.services import NaverClients, async_resolve_named_point
 
 from .const import SOURCE
 
@@ -30,6 +30,10 @@ class BaseNaverTool(llm.Tool):
     def clients(self) -> NaverClients:
         store = cast("dict[str, Any]", self.hass.data.get(DOMAIN, {}).get(self.entry_id, {}))
         return cast(NaverClients, store["clients"])
+
+    async def async_point(self, hass: HomeAssistant, value: Any) -> Any:
+        """Resolve an address/place_id point; other point values pass through."""
+        return await async_resolve_named_point(hass, self.clients, value)
 
     def envelope(self, **fields: Any) -> llm.ToolResult:
         """Build a standard response envelope."""

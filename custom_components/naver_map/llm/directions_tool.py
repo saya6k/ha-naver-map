@@ -7,6 +7,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import llm
 
 from custom_components.naver_map.const import (
@@ -18,6 +19,8 @@ from custom_components.naver_map.const import (
 )
 from custom_components.naver_map.services import (
     ATTR_DESTINATION,
+    ATTR_INCLUDE_ALTERNATIVES,
+    ATTR_INCLUDE_STEPS,
     ATTR_MODE,
     ATTR_ORIGIN,
     ATTR_WAYPOINTS,
@@ -26,7 +29,7 @@ from custom_components.naver_map.services import (
 
 from .base_tool import BaseNaverTool
 from .render import svg_card
-from .schema import POINT_INPUT
+from .schema import POINT_HELP, POINT_INPUT
 
 
 class GetDirectionsTool(BaseNaverTool):
@@ -35,11 +38,17 @@ class GetDirectionsTool(BaseNaverTool):
     name = "naver_map__get_directions"
     title = "Get directions"
     description = (
-        "Get a Naver Map route between an origin and destination (each an "
-        "entity_id or a latitude/longitude), with optional ordered "
-        "waypoints (max 5). Returns a route link and, when the best-effort "
-        "lookup succeeds, duration/distance/arrival_time (plus transfers/"
-        "fare for public transit)."
+        "Get a Naver Map route from origin to destination, with optional "
+        f"ordered waypoints (max 5; not for transit). Each point is {POINT_HELP}; "
+        "pass a named place as an address instead of looking it up first. "
+        "Routes leave now: car times use live traffic, and a time in the future "
+        "or past is not supported. Returns a route link and, when the "
+        "best-effort lookup succeeds, duration (s)/distance (m)/arrival_time; "
+        "transit adds transfers, fare, and rides (each ride's line, boarding "
+        "and alighting stop, and, for bus and subway rides, the ids "
+        "naver_map__get_transit_arrivals takes). Set alternatives only when "
+        "the user asks for options: it lists car routes (best, fastest, "
+        "toll-free) or every transit route with its rides."
     )
     parameters = vol.Schema(
         {
@@ -47,6 +56,7 @@ class GetDirectionsTool(BaseNaverTool):
             vol.Required("destination"): POINT_INPUT,
             vol.Optional("waypoints"): [POINT_INPUT],
             vol.Optional("mode"): vol.In(DIRECTIONS_MODES),
+            vol.Optional("alternatives"): cv.boolean,
         }
     )
 
@@ -57,22 +67,59 @@ class GetDirectionsTool(BaseNaverTool):
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
         args = tool_input.tool_args
+        mode = args.get("mode") or MODE_CAR
         data = {
-            ATTR_ORIGIN: args.get("origin"),
-            ATTR_DESTINATION: args.get("destination"),
-            ATTR_WAYPOINTS: args.get("waypoints") or [],
-            ATTR_MODE: args.get("mode") or MODE_CAR,
+            ATTR_ORIGIN: await self.async_point(hass, args.get("origin")),
+            ATTR_DESTINATION: await self.async_point(hass, args.get("destination")),
+            ATTR_WAYPOINTS: [
+                await self.async_point(hass, waypoint) for waypoint in args.get("waypoints") or []
+            ],
+            ATTR_MODE: mode,
+            ATTR_INCLUDE_ALTERNATIVES: args.get("alternatives", False),
+            # Only for the rides below; every step of every route would flood the context.
+            ATTR_INCLUDE_STEPS: mode == MODE_TRANSIT,
         }
         response = await async_get_directions(hass, self.clients, data)
+        steps = response.pop("steps", None)
+        if mode == MODE_TRANSIT:
+            response["rides"] = _rides(steps)
+        for alternative in response.get("alternatives") or []:
+            alternative_steps = alternative.pop("steps", None)
+            if mode == MODE_TRANSIT:
+                alternative["rides"] = _rides(alternative_steps)
         return self.envelope(
             **response,
             featured_image=_route_card(response),
             instruction=(
                 "A card with the route is already shown. Mention duration and "
                 "distance if they aren't null; otherwise say only the route "
-                "link is available (the best-effort ETA lookup failed)."
+                "link is available (the best-effort ETA lookup failed). State "
+                "only what this result holds: don't invent turns, lines, "
+                "stations, or transfers."
             ),
         )
+
+
+# The parts of a transit ride step worth narrating or passing to get_transit_arrivals.
+_RIDE_KEYS = (
+    "type",
+    "lines",
+    "headsign",
+    "from",
+    "to",
+    "stops",
+    "departure_time",
+    "stop_id",
+    "route_ids",
+    "way",
+)
+
+
+def _rides(steps: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """The ride steps of a transit route (walks dropped), or None when unknown."""
+    if steps is None:
+        return None
+    return [{key: step[key] for key in _RIDE_KEYS} for step in steps if "stop_id" in step]
 
 
 _ROUTE_ACCENT = "#03c75a"

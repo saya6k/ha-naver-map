@@ -71,6 +71,7 @@ ATTR_DESTINATION = "destination"
 ATTR_WAYPOINTS = "waypoints"
 ATTR_MODE = "mode"
 ATTR_PLACE_ID = "place_id"
+ATTR_ADDRESS = "address"
 ATTR_NEAR = "near"
 ATTR_TYPE = "type"
 ATTR_STOP_ID = "stop_id"
@@ -284,6 +285,54 @@ async def async_get_place_details(
     except _PLACE_ERRORS as err:
         _LOGGER.warning("Naver place lookup failed (the endpoint may be blocked): %r", err)
         raise _api_error() from err
+
+
+async def async_resolve_named_point(
+    hass: HomeAssistant, clients: NaverClients, value: Any
+) -> Any:
+    """Resolve an `{"address": ...}` or `{"place_id": ...}` point to a ResolvedPoint.
+
+    Lets an LLM name a point directly instead of looking it up first. Any other
+    value (an entity_id or a latitude/longitude mapping) is returned as is for
+    resolve_point. An address goes to the geocoder; a place or landmark name it
+    doesn't know is autocompleted around home, preferring an exact name.
+    """
+    if not isinstance(value, Mapping):
+        return value
+    if place_id := value.get(ATTR_PLACE_ID):
+        try:
+            place = place_details_result(await clients.place.async_get_place_summary(place_id))
+        except _PLACE_ERRORS as err:
+            _LOGGER.warning("Naver place lookup failed (the endpoint may be blocked): %r", err)
+            raise _api_error() from err
+        return ResolvedPoint(place["place_name"], place["latitude"], place["longitude"])
+    if not (address := value.get(ATTR_ADDRESS)):
+        return value
+    geocode_error: Exception | None = None
+    try:
+        items = await clients.maps.async_geocode(address)
+    except _API_ERRORS as err:
+        # The autocomplete below can still find it.
+        _LOGGER.warning("Naver geocode failed for %s: %r", address, err)
+        geocode_error, items = err, []
+    if items:
+        result = address_result(items[0])
+        name = result["road_address"] or result["address"]
+        return ResolvedPoint(name, result["latitude"], result["longitude"])
+    try:
+        places = await clients.place.async_instant_search(
+            address, hass.config.latitude, hass.config.longitude
+        )
+    except _PLACE_ERRORS as err:
+        _LOGGER.warning("Naver place autocomplete failed: %r", err)
+        raise _api_error() from err
+    if not places:
+        # A failed geocode (e.g. a bad NCP key) isn't evidence the address doesn't exist.
+        if geocode_error:
+            raise _api_error() from geocode_error
+        raise _no_results(address)
+    place = instant_place_result(_pick_place(places, address))
+    return ResolvedPoint(place["place_name"], place["latitude"], place["longitude"])
 
 
 async def async_get_transit_arrivals(

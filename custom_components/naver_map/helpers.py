@@ -63,6 +63,8 @@ def _location_coords(location: object, *, role: str) -> tuple[float, float]:
 
 def resolve_point(hass: HomeAssistant, *, role: str, value: object = None) -> ResolvedPoint:
     """Resolve one origin/destination input given as an entity_id or a location mapping."""
+    if isinstance(value, ResolvedPoint):
+        return value
     if value is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
@@ -77,6 +79,8 @@ def resolve_point(hass: HomeAssistant, *, role: str, value: object = None) -> Re
 
 def resolve_waypoint(hass: HomeAssistant, value: object, *, index: int) -> ResolvedPoint:
     """Resolve one waypoint given as an entity_id or a location mapping."""
+    if isinstance(value, ResolvedPoint):
+        return value
     if isinstance(value, str):
         return _resolve_entity(hass, value)
     name = f"경유지{index}"
