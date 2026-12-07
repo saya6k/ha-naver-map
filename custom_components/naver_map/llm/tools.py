@@ -12,6 +12,7 @@ from .directions_tool import GetDirectionsTool
 from .geocode_tool import GeocodeAddressTool
 from .place_tools import SearchNearbyTool, SearchPlaceTool
 from .saved_tools import GetPlaceDetailsTool, GetSavedPlacesTool
+from .transit_tool import GetTransitArrivalsTool
 
 ToolFactory = Callable[[HomeAssistant, str], llm.Tool]
 
@@ -30,4 +31,5 @@ TOOL_FACTORIES: list[ToolFactory] = [
     _factory(GetDirectionsTool),
     _factory(GetPlaceDetailsTool),
     _factory(GetSavedPlacesTool),
+    _factory(GetTransitArrivalsTool),
 ]

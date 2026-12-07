@@ -21,7 +21,7 @@ from custom_components.naver_map.services import (
 
 from .base_tool import BaseNaverTool
 from .render import grid_results
-from .schema import POINT_INPUT
+from .schema import POINT_HELP, POINT_INPUT
 
 # Naver green
 _PLACE_ACCENT = "#03c75a"
@@ -49,10 +49,11 @@ class SearchPlaceTool(BaseNaverTool):
     title = "Search place"
     description = (
         "Search Naver Map for places by keyword. Like the Naver Map app, "
-        "matches are ranked around a point: pass near (an entity_id like a "
-        "person/zone, or a latitude/longitude) to rank around it; it defaults "
-        "to home. Returns up to 5 matches with coordinates, distance, address, "
-        "and a map link."
+        f"matches are ranked around a point: pass near ({POINT_HELP}) to rank "
+        "around it; it defaults to home. Returns up to 5 matches with "
+        "coordinates, distance, address, place_id, and a map link. Don't call "
+        "this just to get a point for naver_map__get_directions or "
+        "naver_map__search_nearby: they take an address or place name directly."
     )
     parameters = vol.Schema(
         {vol.Required("query"): cv.string, vol.Optional("near"): POINT_INPUT}
@@ -65,7 +66,8 @@ class SearchPlaceTool(BaseNaverTool):
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
         args = tool_input.tool_args
-        results = await async_search_place(hass, self.clients, args["query"], args.get("near"))
+        near = await self.async_point(hass, args.get("near"))
+        results = await async_search_place(hass, self.clients, args["query"], near)
         return self.envelope(
             places=results,
             results=grid_results(_place_card_items(results), accent=_PLACE_ACCENT),
@@ -84,9 +86,8 @@ class SearchNearbyTool(BaseNaverTool):
     title = "Search nearby"
     description = (
         "Search Naver Map for places of a category or keyword within a "
-        "radius of a center point (an entity_id like a zone/person/"
-        "device_tracker, or a latitude/longitude). Pass exactly one of "
-        "category or query. Returns up to 10 matches ordered by distance."
+        f"radius (meters) of a center point ({POINT_HELP}). Pass exactly one "
+        "of category or query. Returns up to 10 matches ordered by distance."
     )
     parameters = vol.Schema(
         {
@@ -110,7 +111,7 @@ class SearchNearbyTool(BaseNaverTool):
             hass,
             self.clients,
             {
-                ATTR_CENTER: args.get("center"),
+                ATTR_CENTER: await self.async_point(hass, args.get("center")),
                 ATTR_CATEGORY: args.get("category"),
                 ATTR_QUERY: args.get("query"),
                 ATTR_RADIUS: args.get("radius"),

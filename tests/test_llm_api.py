@@ -7,20 +7,23 @@ import base64
 import pytest
 from homeassistant.components.frontend.storage import async_user_store
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
 from custom_components.naver_map.const import (
+    BUS_ARRIVALS_URL,
     DOMAIN,
     DRIVING_URL,
     GEOCODE_URL,
     INSTANT_SEARCH_URL,
     PLACE_SUMMARY_URL,
+    TRANSIT_ROUTE_URL,
 )
 from custom_components.naver_map.llm.directions_tool import _route_card
 from tests.const import (
     ADDRESS_ITEM,
+    BUS_ARRIVALS_RESPONSE,
     ENTRY_DATA,
     INSTANT_SEARCH_RESPONSE,
     PLACE_SUMMARY_RESPONSE,
@@ -70,8 +73,8 @@ async def test_llm_api_registered_with_stable_id(hass: HomeAssistant) -> None:
     assert any(a.id == DOMAIN for a in llm.async_get_apis(hass))
 
 
-async def test_llm_api_instance_has_six_tools_plus_get_date_time(hass: HomeAssistant) -> None:
-    """The aggregated instance has naver_map's 4 tools plus the llm integration's GetDateTime."""
+async def test_llm_api_instance_has_its_tools_plus_get_date_time(hass: HomeAssistant) -> None:
+    """The aggregated instance has naver_map's tools plus the llm integration's GetDateTime."""
     await _setup_integration(hass)
 
     instance = await _get_api_instance(hass)
@@ -83,6 +86,7 @@ async def test_llm_api_instance_has_six_tools_plus_get_date_time(hass: HomeAssis
         "naver_map__get_directions",
         "naver_map__get_place_details",
         "naver_map__get_saved_places",
+        "naver_map__get_transit_arrivals",
         "llm__GetDateTime",
     }
     assert instance.api_prompt
@@ -463,4 +467,267 @@ def test_route_card_shows_transit_transfers_and_fare() -> None:
 
     expected = ("집 → 경복궁", "대중교통", "1시간 5분", "18:05 도착 예정", "850m", "1회", "1,500원")
     for text in expected:
+        assert text in card
+
+
+_DRIVE_ANSWER = {
+    "code": 0,
+    "route": {"traoptimal": [{"summary": {"duration": 600000, "distance": 4200}}]},
+}
+
+
+async def _directions(hass: HomeAssistant, **args) -> llm.ToolResult:
+    instance = await _get_api_instance(hass)
+    return await instance.async_call_tool(
+        llm.ToolInput(tool_name="naver_map__get_directions", tool_args=args)
+    )
+
+
+async def test_get_directions_tool_geocodes_an_address_point(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An {"address": ...} point is geocoded, so the model needs no separate geocode call."""
+    await _setup_integration(hass)
+    aioclient_mock.get(GEOCODE_URL, json={"status": "OK", "addresses": [ADDRESS_ITEM]})
+    aioclient_mock.get(DRIVING_URL, json=_DRIVE_ANSWER)
+
+    result = await _directions(
+        hass,
+        origin={"latitude": 37.5, "longitude": 127.0},
+        destination={"address": "불정로 6"},
+    )
+
+    assert result.data["legs"][0]["to"] == "경기도 성남시 분당구 불정로 6 NAVER그린팩토리"
+    assert result.data["legs"][0]["to_latitude"] == 37.3595316
+    driving = next(
+        call for call in aioclient_mock.mock_calls if str(call[1]).startswith(DRIVING_URL)
+    )
+    assert driving[1].query["goal"] == "127.1052133,37.3595316"
+
+
+async def test_get_directions_tool_finds_a_place_name_point_around_home(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A name the geocoder doesn't know is autocompleted around home, preferring an exact name."""
+    await _setup_integration(hass)
+    hass.config.latitude, hass.config.longitude = 37.5665, 126.978
+    aioclient_mock.get(GEOCODE_URL, json={"status": "OK", "addresses": []})
+    aioclient_mock.get(INSTANT_SEARCH_URL, json=INSTANT_SEARCH_RESPONSE)
+    aioclient_mock.get(DRIVING_URL, json=_DRIVE_ANSWER)
+
+    result = await _directions(
+        hass,
+        origin={"address": "스타벅스 강남역점"},
+        destination={"latitude": 37.4, "longitude": 127.1},
+    )
+
+    leg = result.data["legs"][0]
+    assert (leg["from"], leg["from_latitude"]) == ("스타벅스 강남역점", 37.499)
+    instant = next(
+        call for call in aioclient_mock.mock_calls if str(call[1]).startswith(INSTANT_SEARCH_URL)
+    )
+    assert instant[1].query["coords"] == "37.5665,126.978"
+
+
+async def test_get_directions_tool_unknown_address_point_is_no_results(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A point neither the geocoder nor the autocomplete knows raises no_results."""
+    await _setup_integration(hass)
+    aioclient_mock.get(GEOCODE_URL, json={"status": "OK", "addresses": []})
+    aioclient_mock.get(INSTANT_SEARCH_URL, json={"ac": [], "place": []})
+
+    with pytest.raises(ServiceValidationError) as err:
+        await _directions(
+            hass,
+            origin={"address": "없는장소"},
+            destination={"latitude": 37.4, "longitude": 127.1},
+        )
+
+    assert err.value.translation_key == "no_results"
+
+
+async def test_get_directions_tool_failed_geocode_is_api_error(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A failed geocode with no autocomplete match is api_error, not "no such address"."""
+    await _setup_integration(hass)
+    aioclient_mock.get(GEOCODE_URL, status=401, json={"error": "unauthorized"})
+    aioclient_mock.get(INSTANT_SEARCH_URL, json={"ac": [], "place": []})
+
+    with pytest.raises(HomeAssistantError) as err:
+        await _directions(
+            hass,
+            origin={"address": "불정로 6"},
+            destination={"latitude": 37.4, "longitude": 127.1},
+        )
+
+    assert err.value.translation_key == "api_error"
+
+
+async def test_get_directions_tool_takes_a_place_id_point(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A {"place_id": ...} point uses the place summary's name and coordinates."""
+    await _setup_integration(hass)
+    aioclient_mock.get(f"{PLACE_SUMMARY_URL}/1086067689", json=PLACE_SUMMARY_RESPONSE)
+    aioclient_mock.get(DRIVING_URL, json=_DRIVE_ANSWER)
+
+    result = await _directions(
+        hass,
+        origin={"latitude": 37.5, "longitude": 127.0},
+        destination={"place_id": "1086067689"},
+        waypoints=[{"latitude": 37.45, "longitude": 127.01}],
+    )
+
+    leg = result.data["legs"][-1]
+    assert (leg["to"], leg["to_latitude"]) == ("스타벅스 강남R점", 37.497711)
+
+
+async def test_search_nearby_tool_takes_an_address_center(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """"Cafes near 강남역" needs no separate lookup of the center."""
+    await _setup_integration(hass)
+    aioclient_mock.get(GEOCODE_URL, json={"status": "OK", "addresses": []})
+    aioclient_mock.get(INSTANT_SEARCH_URL, json=INSTANT_SEARCH_RESPONSE)
+    instance = await _get_api_instance(hass)
+
+    result = await instance.async_call_tool(
+        llm.ToolInput(
+            tool_name="naver_map__search_nearby",
+            tool_args={"center": {"address": "스타벅스 강남R점"}, "category": "cafe"},
+        )
+    )
+
+    assert result.data["center"]["name"] == "스타벅스 강남R점"
+    assert result.data["places"][0]["distance"] == 0
+
+
+async def test_get_directions_tool_lists_alternatives_only_when_asked(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """alternatives=true adds the compact route list; geometry and steps stay out."""
+    await _setup_integration(hass)
+    route = {
+        "summary": {"duration": 600000, "distance": 4200, "tollFare": 0},
+        "path": [[127.0, 37.5], [127.1, 37.4]],
+        "guide": [{"instructions": "우회전", "distance": 300, "duration": 60000}],
+    }
+    fast = {**route, "summary": {"duration": 500000, "distance": 5000, "tollFare": 900}}
+    aioclient_mock.get(
+        DRIVING_URL, json={"code": 0, "route": {"traoptimal": [route], "trafast": [fast]}}
+    )
+    points = {
+        "origin": {"latitude": 37.5, "longitude": 127.0},
+        "destination": {"latitude": 37.4, "longitude": 127.1},
+    }
+
+    default = await _directions(hass, **points)
+    result = await _directions(hass, **points, alternatives=True)
+
+    assert "alternatives" not in default.data
+    best, fastest = result.data["alternatives"]
+    assert (best["labels"], fastest["labels"]) == (["best"], ["minimum_duration"])
+    assert fastest["toll_fare"] == 900
+    for alternative in (best, fastest):
+        assert "geometry" not in alternative
+        assert "steps" not in alternative
+
+
+_TRANSIT_ANSWER = {
+    "paths": [
+        {
+            "duration": 30,
+            "distance": 9000,
+            "fare": 1500,
+            "transferCount": 0,
+            "legs": [
+                {
+                    "steps": [
+                        {
+                            "type": "WALKING",
+                            "instruction": "도보 75m",
+                            "distance": 75,
+                            "duration": 2,
+                            "departureTime": "2026-10-14T16:06:00",
+                            "arrivalTime": "2026-10-14T16:08:04",
+                        },
+                        {
+                            "type": "BUS",
+                            "instruction": "버스 승차",
+                            "distance": 2785,
+                            "duration": 10,
+                            "headsign": "옥수동회차지",
+                            "wayType": "UP",
+                            "departureTime": "2026-10-14T16:14:38",
+                            "arrivalTime": "2026-10-14T16:25:16",
+                            "routes": [
+                                {"id": 1808, "name": "421", "type": {"color": "#386de8"}},
+                            ],
+                            "stations": [
+                                {"id": 106041, "name": "강남역"},
+                                {"id": 2, "name": "신사역"},
+                            ],
+                        },
+                    ]
+                }
+            ],
+        }
+    ]
+}
+
+
+async def test_get_directions_tool_names_transit_rides(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A transit route lists its rides (line, stops, boarding ids) instead of every step."""
+    await _setup_integration(hass)
+    aioclient_mock.get(TRANSIT_ROUTE_URL, json=_TRANSIT_ANSWER)
+
+    result = await _directions(
+        hass,
+        origin={"latitude": 37.4979, "longitude": 127.0276},
+        destination={"latitude": 37.5164, "longitude": 127.0203},
+        mode="transit",
+        alternatives=True,
+    )
+
+    assert "steps" not in result.data
+    assert result.data["alternatives"][0]["rides"] == result.data["rides"]
+    assert "steps" not in result.data["alternatives"][0]
+    assert result.data["rides"] == [
+        {
+            "type": "bus",
+            "lines": ["421"],
+            "headsign": "옥수동회차지",
+            "from": "강남역",
+            "to": "신사역",
+            "stops": 1,
+            "departure_time": "2026-10-14T16:14:38+09:00",
+            "stop_id": "106041",
+            "route_ids": ["1808"],
+            "way": "up",
+        }
+    ]
+
+
+async def test_transit_arrivals_tool_returns_arrivals_and_card(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """get_transit_arrivals takes a ride's ids and shows the next vehicle per line."""
+    await _setup_integration(hass)
+    aioclient_mock.get(BUS_ARRIVALS_URL, json=BUS_ARRIVALS_RESPONSE)
+    instance = await _get_api_instance(hass)
+
+    result = await instance.async_call_tool(
+        llm.ToolInput(
+            tool_name="naver_map__get_transit_arrivals",
+            tool_args={"type": "bus", "stop_id": "106041"},
+        )
+    )
+
+    assert [entry["line"] for entry in result.data["arrivals"]] == ["917", "3100N"]
+    card = _svg_text(result.data["featured_image"])
+    for text in ("917", "2분 후", "3100N", "운행 종료"):
         assert text in card

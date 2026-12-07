@@ -39,6 +39,7 @@ async def test_async_get_tools_returns_tools_for_naver_map_api(hass: HomeAssista
         "naver_map__get_directions",
         "naver_map__get_place_details",
         "naver_map__get_saved_places",
+        "naver_map__get_transit_arrivals",
     }
     assert result.prompt
 

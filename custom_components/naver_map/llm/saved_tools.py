@@ -19,7 +19,7 @@ from custom_components.naver_map.services import (
 
 from .base_tool import BaseNaverTool
 from .render import grid_results, svg_table
-from .schema import POINT_INPUT
+from .schema import POINT_HELP, POINT_INPUT
 
 _PLACE_ACCENT = "#03c75a"
 
@@ -106,7 +106,7 @@ class GetPlaceDetailsTool(BaseNaverTool):
         "blog review counts, photos, booking/order/delivery availability, and a "
         "Naver Map link. Pass place_id (e.g. from naver_map__get_saved_places "
         "or naver_map__search_nearby), or query with an optional near point "
-        "(entity_id or latitude/longitude) to pick the right branch."
+        f"({POINT_HELP}) to pick the right branch."
     )
     parameters = vol.Schema(
         {
@@ -129,7 +129,7 @@ class GetPlaceDetailsTool(BaseNaverTool):
             {
                 ATTR_PLACE_ID: args.get("place_id"),
                 ATTR_QUERY: args.get("query"),
-                ATTR_NEAR: args.get("near"),
+                ATTR_NEAR: await self.async_point(hass, args.get("near")),
             },
         )
         lines = [("주소", place["road_address"] or place["address"] or "")]
