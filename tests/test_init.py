@@ -71,6 +71,18 @@ async def test_setup_entry_registers_sidebar_panel(hass: HomeAssistant) -> None:
     assert custom["module_url"].startswith("/naver_map_static/naver-map-panel.js?v=")
 
 
+async def test_sidebar_title_follows_the_system_language(hass: HomeAssistant) -> None:
+    """A Korean system language names the sidebar item in Korean."""
+    hass.config.language = "ko"
+    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA)
+    entry.add_to_hass(hass)
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.data[DATA_PANELS]["naver-map"].sidebar_title == "네이버 지도"
+
+
 def test_panel_module_ships_with_integration() -> None:
     """The panel JS module exists in the integration's frontend directory."""
     assert (FRONTEND_DIR / "naver-map-panel.js").is_file()

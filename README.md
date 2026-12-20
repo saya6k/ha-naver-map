@@ -57,7 +57,7 @@ NCP Maps is a paid service with a monthly free quota (e.g. Directions 5: 60,000 
 
 ## Route panel
 
-Adding the integration puts a **Naver Map** entry in the sidebar (all users, not only admins). It has three tabs.
+Adding the integration puts a **Naver Map** entry in the sidebar (**네이버 지도** when the system language is Korean; all users, not only admins). It has three tabs.
 
 <table>
   <tr>
