@@ -52,7 +52,7 @@ async def test_unload_entry_clears_domain_data(hass: HomeAssistant) -> None:
 
 
 async def test_setup_entry_registers_sidebar_panel(hass: HomeAssistant) -> None:
-    """The entry adds the Naver Map sidebar panel backed by the bundled JS module."""
+    """The entry adds the Naver Map panel backed by the bundled JS module."""
     entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA)
     entry.add_to_hass(hass)
 
@@ -63,6 +63,9 @@ async def test_setup_entry_registers_sidebar_panel(hass: HomeAssistant) -> None:
     assert panel.sidebar_title == "Naver Map"
     assert panel.sidebar_icon == "mdi:map-marker"
     assert panel.require_admin is False
+    # Opened from the integration's page; in the sidebar only once an admin opts in.
+    assert panel.config_panel_domain == DOMAIN
+    assert panel.show_in_sidebar is False
     custom = panel.config["_panel_custom"]
     assert custom["name"] == "naver-map-panel"
     assert custom["embed_iframe"] is False

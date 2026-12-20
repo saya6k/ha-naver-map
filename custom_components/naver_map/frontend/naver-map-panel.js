@@ -38,6 +38,8 @@ const ICONS = {
   refresh: "mdi:refresh",
   reviews: "mdi:comment-text-outline",
   homeAssistant: "mdi:home-assistant",
+  pin: "mdi:pin-outline",
+  pinned: "mdi:pin",
 };
 const PLACE_FLAGS = ["booking", "order", "delivery", "naver_pay"];
 // Category shortcuts under the search bar (naver_map.search_nearby categories),
@@ -103,9 +105,14 @@ const TRANSIT_SORTS = {
     a.duration - b.duration,
 };
 
+// Where panel.py registers the panel; its sidebar item is stored under it.
+const PANEL_URL_PATH = "naver-map";
+
 const STRINGS = {
   en: {
     tabs: { place: "Places", route: "Directions", saved: "Saved" },
+    pinSidebar: "Show in the sidebar for everyone",
+    unpinSidebar: "Remove from the sidebar",
     save: "Save",
     savedLabel: "Saved",
     remove: "Remove",
@@ -209,6 +216,8 @@ const STRINGS = {
   },
   ko: {
     tabs: { place: "장소 검색", route: "길찾기", saved: "저장" },
+    pinSidebar: "모든 사용자의 사이드바에 표시",
+    unpinSidebar: "사이드바에서 빼기",
     save: "저장",
     savedLabel: "저장됨",
     remove: "삭제",
@@ -446,6 +455,7 @@ class NaverMapPanel extends HTMLElement {
       this._syncMapEntities();
     }
     if (this._menuButton) this._menuButton.hass = hass;
+    this._syncPin();
     // Saving or removing a place changes the zones; refresh what shows them.
     const zonesKey = this._savedZones()
       .map((s) => `${s.entity_id}:${s.attributes.friendly_name}`)
@@ -483,6 +493,7 @@ class NaverMapPanel extends HTMLElement {
       <div class="layout closed">
         <nav class="nav">
           <div class="nav-tabs"></div>
+          <button class="pin" hidden></button>
           <span class="menu"></span>
           <button class="ha-toggle" title="Home Assistant" aria-label="Home Assistant">${icon("homeAssistant")}</button>
         </nav>
@@ -514,6 +525,16 @@ class NaverMapPanel extends HTMLElement {
     this._root.querySelector(".ha-toggle").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }))
     );
+    // Opt-in sidebar item, for administrators: Home Assistant stores it as the
+    // panel's show_in_sidebar; dropping it (null) falls back to panel.py's "off".
+    this._root.querySelector(".pin").addEventListener("click", () =>
+      this._hass.callWS({
+        type: "frontend/update_panel",
+        url_path: PANEL_URL_PATH,
+        show_in_sidebar: this._inSidebar ? null : true,
+      })
+    );
+    this._syncPin();
     this._setUpSheetDrag(this._root.querySelector(".handle"));
     this._setUpDrag(this._content);
     new ResizeObserver(() => this._onResize()).observe(this);
@@ -528,6 +549,18 @@ class NaverMapPanel extends HTMLElement {
   }
 
   // --- layout -------------------------------------------------------------
+
+  _syncPin() {
+    const pin = this._root?.querySelector(".pin");
+    if (!pin || !this._hass) return;
+    pin.hidden = !this._hass.user?.is_admin;
+    this._inSidebar = Boolean(this._hass.panels?.[PANEL_URL_PATH]?.show_in_sidebar);
+    const label = this._inSidebar ? this._t.unpinSidebar : this._t.pinSidebar;
+    pin.innerHTML = icon(this._inSidebar ? "pinned" : "pin");
+    pin.title = label;
+    pin.setAttribute("aria-label", label);
+    pin.setAttribute("aria-pressed", String(this._inSidebar));
+  }
 
   _onResize() {
     const compact = this.clientWidth < COMPACT_WIDTH;
@@ -2157,9 +2190,12 @@ const STYLE = `
     border: none; background: none; color: var(--secondary-text-color); font-size: 11px; cursor: pointer; border-radius: 12px; }
   .nav-tab.active { color: var(--primary-color); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
   .menu { display: none; }
-  .ha-toggle { margin-top: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+  .ha-toggle, .pin { margin-top: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
     border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
-  .ha-toggle:hover { color: var(--primary-text-color); background: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.06); }
+  .pin[hidden] { display: none; }
+  .pin:not([hidden]) ~ .ha-toggle { margin-top: 0; }
+  .pin[aria-pressed="true"] { color: var(--primary-color); }
+  .ha-toggle:hover, .pin:hover { color: var(--primary-text-color); background: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.06); }
   /* min-width: 0 keeps wide rows (e.g. the category chips) scrolling inside the sheet. */
   .sheet { grid-area: sheet; display: flex; flex-direction: column; min-height: 0; min-width: 0;
     border-right: 1px solid var(--divider-color); background: var(--primary-background-color); }
@@ -2186,6 +2222,10 @@ const STYLE = `
     border-top: 1px solid var(--divider-color); }
   :host(.compact) .nav-tabs { flex-direction: row; flex: 1; justify-content: space-around; }
   :host(.compact) .ha-toggle { display: none; }
+  /* Top right, clear of the map's zoom buttons; under the menu button when it shows. */
+  :host(.compact) .pin { position: absolute; top: 8px; right: 8px; z-index: 2; margin: 0;
+    background: var(--card-background-color); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+  :host(.compact.narrow) .pin { top: 64px; }
   :host(.compact) .menu { display: block; position: absolute; top: 8px; right: 8px; z-index: 2; border-radius: 50%;
     background: var(--card-background-color); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
   :host(.compact:not(.narrow)) .menu { display: none; }
