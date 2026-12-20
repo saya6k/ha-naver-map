@@ -104,6 +104,9 @@ get_transit_arrivals:
         text:
           multiple: true
     direction:
+      visible:
+        field: type
+        value: subway
       selector:
         select:
           translation_key: transit_direction
@@ -126,6 +129,10 @@ get_directions:
         location:
           radius: false
     waypoints:
+      visible:
+        field: mode
+        operator: not_eq
+        value: transit
       example: "[zone.office, {latitude: 37.39, longitude: 127.11}]"
       selector:
         entity:
@@ -149,6 +156,13 @@ get_directions:
       selector:
         boolean:
     include_alternatives:
+      # not_in, not in [car, transit]: mode is often left out (default car).
+      visible:
+        field: mode
+        operator: not_in
+        value:
+          - walk
+          - bicycle
       default: false
       selector:
         boolean:

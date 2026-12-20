@@ -163,6 +163,8 @@ async def async_test_home_assistant(
             )
         },
     )
+    # As upstream's harness: registry loads wait for config entries to initialize.
+    hass.config_entries._initialized.set()
     hass.bus.async_listen_once(
         EVENT_HOMEASSISTANT_STOP,
         hass.config_entries._async_shutdown,
