@@ -108,6 +108,9 @@ const TRANSIT_SORTS = {
 const PANEL_URL_PATH = "naver-map";
 // Each user's sidebar order and hidden items, as HA's "Edit sidebar" stores them.
 const SIDEBAR_KEY = "sidebar";
+// From HA's ha-sidebar.ts: panels it never lists, and the built-ins' order.
+const FIXED_PANELS = ["profile", "config", "notfound"];
+const BUILT_IN_ORDER = { energy: 1, map: 2, logbook: 3, history: 4 };
 
 const STRINGS = {
   en: {
@@ -576,10 +579,44 @@ class NaverMapPanel extends HTMLElement {
       key: SIDEBAR_KEY,
       value: {
         ...this._sidebar,
-        panelOrder: show ? [...order, PANEL_URL_PATH] : order,
+        panelOrder: !show ? order : order.length ? [...order, PANEL_URL_PATH] : this._shownOrder(),
         hiddenPanels: hidden,
       },
     });
+  }
+
+  // HA's sidebar puts every panel the user's panelOrder lists before all others,
+  // so listing only this one would lift it above the dashboards. With no order
+  // stored yet, store the one the sidebar shows, with this panel in it, as
+  // "Edit sidebar" would: HA's default order (ha-sidebar.ts defaultPanelSorter).
+  _shownOrder() {
+    const hass = this._hass;
+    const home = hass.userData?.default_panel || hass.systemData?.default_panel || "home";
+    const hidden = this._sidebar.hiddenPanels || [];
+    const rank = (panel) =>
+      panel.url_path === home ? 0
+      : panel.component_name === "lovelace" ? 1
+      : panel.url_path in BUILT_IN_ORDER ? 2
+      : 3;
+    const title = (panel) => hass.localize?.(`panel.${panel.title}`) || panel.title;
+    return Object.values(hass.panels || {})
+      .filter(
+        (panel) =>
+          !FIXED_PANELS.includes(panel.url_path) &&
+          (panel.url_path === home ||
+            (panel.title &&
+              panel.show_in_sidebar !== false &&
+              !hidden.includes(panel.url_path) &&
+              (panel.default_visible !== false || panel.url_path === PANEL_URL_PATH)))
+      )
+      .sort(
+        (a, b) =>
+          rank(a) - rank(b) ||
+          (rank(a) === 2
+            ? BUILT_IN_ORDER[a.url_path] - BUILT_IN_ORDER[b.url_path]
+            : title(a).localeCompare(title(b), hass.language))
+      )
+      .map((panel) => panel.url_path);
   }
 
   // The entry's gear on the integration page links here with ?config_entry=.
