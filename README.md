@@ -22,7 +22,7 @@ Naver Map for Home Assistant — **place search**, **nearby search**, **geocodin
 - **`get_place_details`** — a place's Naver Place summary: business-hours status, review counts, photos, booking/order availability, and a link to the place.
 - **`get_transit_arrivals`** — realtime arrivals at a bus stop or subway station (next vehicles per line, remaining time and stops).
 - **`get_directions`** — Naver Map route link + per-leg points + travel time / arrival time for car, transit, walk, and bicycle. Points are entities (person / device_tracker / zone / …) or coordinates.
-- **Route panel** — a **Naver Map** sidebar panel that searches places, draws the route line on Home Assistant's built-in map, and shows travel time, distance, and (transit) transfers/fare.
+- **Route panel** — a **Naver Map** panel that searches places, draws the route line on Home Assistant's built-in map, and shows travel time, distance, and (transit) transfers/fare.
 - **Assist / AI tool support** — the same actions are exposed as an LLM tool API for AI-backed conversation agents, with visual result cards.
 - **Korean and English** UI translations.
 
@@ -57,7 +57,7 @@ NCP Maps is a paid service with a monthly free quota (e.g. Directions 5: 60,000 
 
 ## Route panel
 
-Adding the integration puts a **Naver Map** entry in the sidebar (**네이버 지도** when the system language is Korean; all users, not only admins). It has three tabs.
+Open the panel with the button on the integration's page (**Settings** > **Devices & services** > **Naver Map**). It stays out of the sidebar until an administrator selects the pin at the bottom of the panel's tab rail (top right on a phone): then every user, not only admins, has a **Naver Map** entry in the sidebar (**네이버 지도** when the system language is Korean). Select the pin again to take it out. It has three tabs.
 
 <table>
   <tr>
