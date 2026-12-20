@@ -26,4 +26,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # The hassfest image is only published for betas and releases, so it
+      # lags a dev-nightly minimum (e.g. rejects new services.yaml keys).
+      # While the pinned image is a nightly, run core dev's hassfest inside it
+      # instead; pinning a beta or release switches back to the action.
+      - name: Check for a dev-nightly minimum
+        id: pin
+        run: |
+          HA_IMAGE=$(jq -r .image .devcontainer/devcontainer.json)
+          echo "image=$HA_IMAGE" >> "$GITHUB_OUTPUT"
+          if [[ "$HA_IMAGE" == *.dev* ]]; then echo "dev=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: hassfest from core dev, in the pinned nightly image
+        if: steps.pin.outputs.dev == 'true'
+        run: |
+          docker run --rm \
+            --volume "$PWD:/github/workspace" \
+            --entrypoint /bin/bash \
+            "${{ steps.pin.outputs.image }}" \
+            -c 'set -euo pipefail
+              git clone -q --depth 1 --filter=blob:none --sparse https://github.com/home-assistant/core.git /tmp/core
+              git -C /tmp/core sparse-checkout set script packages/hassfest
+              cp -r /tmp/core/script /tmp/core/packages /usr/src/homeassistant/
+              pip3 install -q --no-cache-dir ruff
+              pip3 install -q --no-cache-dir --no-deps -e /usr/src/homeassistant/packages/hassfest
+              cd /usr/src/homeassistant
+              python3 -m script.hassfest --action validate --integration-path /github/workspace/custom_components/naver_map'
+
       - uses: home-assistant/actions/hassfest@master
+        if: steps.pin.outputs.dev != 'true'
