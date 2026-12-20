@@ -46,7 +46,7 @@ NCP Maps is a paid service with a monthly free quota (e.g. Directions 5: 60,000 
 
 ## Route panel
 
-Adding the integration puts a **Naver Map** entry in the sidebar (all users, not only admins). It has three tabs.
+Adding the integration puts a **Naver Map** entry in the sidebar (**네이버 지도** when the system language is Korean; all users, not only admins). It has three tabs.
 
 The panel opens on the map alone: tap a tab to open it, and tap the open tab again to fold it away (the map keeps what it shows, e.g. a route line). On phone widths the tab opens as a bottom sheet just tall enough for its controls, grows when results arrive, and can be dragged taller, or down to fold it; on tablets and desktops it opens as a side panel next to the map.
 

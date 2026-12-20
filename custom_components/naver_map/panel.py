@@ -16,6 +16,10 @@ PANEL_ELEMENT = "naver-map-panel"
 STATIC_URL = f"/{DOMAIN}_static"
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 _DATA_STATIC_REGISTERED = f"{DOMAIN}_static_registered"
+# The frontend only translates its own panels' titles, so the sidebar shows
+# this as given: picked by the system language when the panel is registered.
+SIDEBAR_TITLES = {"ko": "네이버 지도"}
+SIDEBAR_TITLE = "Naver Map"
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -31,7 +35,7 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path=PANEL_URL_PATH,
         webcomponent_name=PANEL_ELEMENT,
-        sidebar_title="Naver Map",
+        sidebar_title=SIDEBAR_TITLES.get(hass.config.language.split("-")[0], SIDEBAR_TITLE),
         sidebar_icon="mdi:map-marker",
         module_url=f"{STATIC_URL}/{PANEL_ELEMENT}.js?v={integration.version}",
         embed_iframe=False,
