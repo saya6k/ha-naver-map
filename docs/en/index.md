@@ -46,7 +46,7 @@ NCP Maps is a paid service with a monthly free quota (e.g. Directions 5: 60,000 
 
 ## Route panel
 
-Open the panel with the button on the integration's page (**Settings** > **Devices & services** > **Naver Map**). It stays out of the sidebar until an administrator selects the pin at the bottom of the panel's tab rail (top right on a phone): then every user, not only admins, has a **Naver Map** entry in the sidebar (**네이버 지도** when the system language is Korean). Select the pin again to take it out. It has three tabs.
+Open the panel with the **Naver Map settings** button on the integration's page (**Settings** > **Devices & services** > **Naver Map**). It is in nobody's sidebar until they add it: each user, not only admins, turns on **Pin Naver Map to my sidebar** in the panel's **Settings** tab (or uses Home Assistant's **Edit sidebar**) to get a **Naver Map** entry (**네이버 지도** when the system language is Korean). While the panel is open, Home Assistant's sidebar folds away; the Home Assistant icon at the bottom of the panel's tab rail (top right on a phone) opens it. It has three tabs, plus **Settings**.
 
 The panel opens on the map alone: tap a tab to open it, and tap the open tab again to fold it away (the map keeps what it shows, e.g. a route line). On phone widths the tab opens as a bottom sheet just tall enough for its controls, grows when results arrive, and can be dragged taller, or down to fold it; on tablets and desktops it opens as a side panel next to the map.
 
