@@ -1,6 +1,6 @@
 # 네이버 지도 — Home Assistant 통합
 
-> Home Assistant **2026.10.0b0** 이상이 필요합니다.
+> Home Assistant **2027.1.0.dev202612200214** 이상이 필요합니다.
 
 > 영어 문서가 원본입니다 — [English](../en/index.md).
 

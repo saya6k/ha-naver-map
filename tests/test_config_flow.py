@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.translation import async_get_translations
 
+from custom_components.naver_map.config_flow import NaverMapConfigFlow
 from custom_components.naver_map.const import DOMAIN, GEOCODE_URL
 from tests.const import ENTRY_DATA
 from tests.vendor.aiohttp_mock import AiohttpClientMocker
@@ -90,7 +91,13 @@ async def test_reconfigure_replaces_the_keys(
 ) -> None:
     """Reconfigure validates and stores new NCP keys."""
     aioclient_mock.get(GEOCODE_URL, json={"status": "OK", "addresses": []})
-    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id=DOMAIN)
+    # Reconfigure aborts (entry_not_migrated) on entries older than the flow.
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=ENTRY_DATA,
+        unique_id=DOMAIN,
+        minor_version=NaverMapConfigFlow.MINOR_VERSION,
+    )
     entry.add_to_hass(hass)
     new = {"ncp_key_id": "new-id", "ncp_key": "new-key"}
 
@@ -113,7 +120,12 @@ async def test_forms_link_to_the_ncp_console_and_say_what_needs_no_keys(
     user = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
-    entry = MockConfigEntry(domain=DOMAIN, data=ENTRY_DATA, unique_id="other")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=ENTRY_DATA,
+        unique_id="other",
+        minor_version=NaverMapConfigFlow.MINOR_VERSION,
+    )
     entry.add_to_hass(hass)
     reconfigure = await hass.config_entries.flow.async_init(
         DOMAIN,
