@@ -112,7 +112,7 @@ const SIDEBAR_KEY = "sidebar";
 const STRINGS = {
   en: {
     tabs: { place: "Places", route: "Directions", saved: "Saved", settings: "Settings" },
-    sidebarSetting: "Show in my sidebar",
+    sidebarSetting: "Pin Naver Map to my sidebar",
     sidebarSettingHint: "Only for you: everyone chooses for themselves.",
     save: "Save",
     savedLabel: "Saved",
@@ -217,7 +217,7 @@ const STRINGS = {
   },
   ko: {
     tabs: { place: "장소 검색", route: "길찾기", saved: "저장", settings: "설정" },
-    sidebarSetting: "내 사이드바에 표시",
+    sidebarSetting: "네이버 지도를 내 사이드바에 고정",
     sidebarSettingHint: "나에게만 적용됩니다. 다른 사용자는 각자 정합니다.",
     save: "저장",
     savedLabel: "저장됨",
