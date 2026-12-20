@@ -1,9 +1,10 @@
 """The Naver Map panel: serves the panel JS module and registers it.
 
-Opt-in to the sidebar: the panel is always reachable from the button on the
-integration's page (config_panel_domain), and an administrator puts it in
-the sidebar from the panel itself. Home Assistant stores that as the panel's
-show_in_sidebar override (frontend/update_panel), so it survives restarts.
+Opt-in to the sidebar, per user: the panel is always reachable from the
+button on the integration's page (config_panel_domain), and is hidden in
+every sidebar by default (default_visible: false). Each user shows it from
+the panel's Settings tab or HA's "Edit sidebar", which store it in their own
+sidebar settings.
 """
 
 from __future__ import annotations
@@ -51,20 +52,20 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         require_admin=False,
         config_panel_domain=DOMAIN,
     )
-    # panel_custom can't keep a panel out of the sidebar: register it again,
-    # the same but for that.
+    # panel_custom can't hide a panel by default: register it again, the same
+    # but for that.
     panel = hass.data[frontend.DATA_PANELS][PANEL_URL_PATH]
     frontend.async_register_built_in_panel(
         hass,
         panel.component_name,
         panel.sidebar_title,
         panel.sidebar_icon,
+        sidebar_default_visible=False,
         frontend_url_path=PANEL_URL_PATH,
         config=panel.config,
         require_admin=panel.require_admin,
         update=True,
         config_panel_domain=panel.config_panel_domain,
-        show_in_sidebar=False,
     )
 
 

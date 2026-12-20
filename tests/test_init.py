@@ -63,9 +63,10 @@ async def test_setup_entry_registers_sidebar_panel(hass: HomeAssistant) -> None:
     assert panel.sidebar_title == "Naver Map"
     assert panel.sidebar_icon == "mdi:map-marker"
     assert panel.require_admin is False
-    # Opened from the integration's page; in the sidebar only once an admin opts in.
+    # Opened from the integration's page; in a sidebar only once that user opts in.
     assert panel.config_panel_domain == DOMAIN
-    assert panel.show_in_sidebar is False
+    assert panel.sidebar_default_visible is False
+    assert panel.show_in_sidebar is True
     custom = panel.config["_panel_custom"]
     assert custom["name"] == "naver-map-panel"
     assert custom["embed_iframe"] is False

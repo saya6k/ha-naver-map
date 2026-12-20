@@ -10,11 +10,12 @@
 // JS is outside the backend translations/ files, which only cover services.
 
 const MODES = ["car", "transit", "walk", "bicycle"];
-const TABS = ["place", "route", "saved"];
+const TABS = ["place", "route", "saved", "settings"];
 const ICONS = {
   place: "mdi:magnify",
   route: "mdi:directions",
   saved: "mdi:star",
+  settings: "mdi:cog",
   save: "mdi:star-outline",
   delete: "mdi:delete-outline",
   edit: "mdi:pencil",
@@ -38,8 +39,6 @@ const ICONS = {
   refresh: "mdi:refresh",
   reviews: "mdi:comment-text-outline",
   homeAssistant: "mdi:home-assistant",
-  pin: "mdi:pin-outline",
-  pinned: "mdi:pin",
 };
 const PLACE_FLAGS = ["booking", "order", "delivery", "naver_pay"];
 // Category shortcuts under the search bar (naver_map.search_nearby categories),
@@ -105,14 +104,16 @@ const TRANSIT_SORTS = {
     a.duration - b.duration,
 };
 
-// Where panel.py registers the panel; its sidebar item is stored under it.
+// Where panel.py registers the panel; each user's sidebar lists it by this.
 const PANEL_URL_PATH = "naver-map";
+// Each user's sidebar order and hidden items, as HA's "Edit sidebar" stores them.
+const SIDEBAR_KEY = "sidebar";
 
 const STRINGS = {
   en: {
-    tabs: { place: "Places", route: "Directions", saved: "Saved" },
-    pinSidebar: "Show in the sidebar for everyone",
-    unpinSidebar: "Remove from the sidebar",
+    tabs: { place: "Places", route: "Directions", saved: "Saved", settings: "Settings" },
+    sidebarSetting: "Show in my sidebar",
+    sidebarSettingHint: "Only for you: everyone chooses for themselves.",
     save: "Save",
     savedLabel: "Saved",
     remove: "Remove",
@@ -215,9 +216,9 @@ const STRINGS = {
     won: "KRW",
   },
   ko: {
-    tabs: { place: "장소 검색", route: "길찾기", saved: "저장" },
-    pinSidebar: "모든 사용자의 사이드바에 표시",
-    unpinSidebar: "사이드바에서 빼기",
+    tabs: { place: "장소 검색", route: "길찾기", saved: "저장", settings: "설정" },
+    sidebarSetting: "내 사이드바에 표시",
+    sidebarSettingHint: "나에게만 적용됩니다. 다른 사용자는 각자 정합니다.",
     save: "저장",
     savedLabel: "저장됨",
     remove: "삭제",
@@ -454,8 +455,7 @@ class NaverMapPanel extends HTMLElement {
       this._map.hass = hass;
       this._syncMapEntities();
     }
-    if (this._menuButton) this._menuButton.hass = hass;
-    this._syncPin();
+    this._enterKiosk();
     // Saving or removing a place changes the zones; refresh what shows them.
     const zonesKey = this._savedZones()
       .map((s) => `${s.entity_id}:${s.attributes.friendly_name}`)
@@ -474,27 +474,24 @@ class NaverMapPanel extends HTMLElement {
     return this._hass;
   }
 
-  set narrow(narrow) {
-    this._narrow = narrow;
-    this.classList.toggle("narrow", Boolean(narrow));
-    if (this._menuButton) this._menuButton.narrow = narrow;
-  }
-
   get _t() {
     const lang = (this._hass?.language || "en").split("-")[0];
     return STRINGS[lang] || STRINGS.en;
   }
 
   connectedCallback() {
-    if (this._root) return;
+    this._enterKiosk();
+    this._subscribeSidebar();
+    if (this._root) {
+      this._openSettingsFromEntry();
+      return;
+    }
     this._root = this.attachShadow({ mode: "open" });
     this._root.innerHTML = `
       <style>${STYLE}</style>
       <div class="layout closed">
         <nav class="nav">
           <div class="nav-tabs"></div>
-          <button class="pin" hidden></button>
-          <span class="menu"></span>
           <button class="ha-toggle" title="Home Assistant" aria-label="Home Assistant">${icon("homeAssistant")}</button>
         </nav>
         <section class="sheet">
@@ -520,46 +517,75 @@ class NaverMapPanel extends HTMLElement {
       if (query === "place") this._searchPlaces();
       else this._search(query);
     });
-    // Like Music Assistant's rail: HA's sidebar toggle at the bottom. HA handles
-    // the event for every sidebar mode, so it works where ha-menu-button hides.
+    // Like Music Assistant's rail: HA's sidebar toggle at the bottom. In kiosk
+    // mode HA opens its sidebar as a drawer for it, on every screen size.
     this._root.querySelector(".ha-toggle").addEventListener("click", () =>
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }))
     );
-    // Opt-in sidebar item, for administrators: Home Assistant stores it as the
-    // panel's show_in_sidebar; dropping it (null) falls back to panel.py's "off".
-    this._root.querySelector(".pin").addEventListener("click", () =>
-      this._hass.callWS({
-        type: "frontend/update_panel",
-        url_path: PANEL_URL_PATH,
-        show_in_sidebar: this._inSidebar ? null : true,
-      })
-    );
-    this._syncPin();
     this._setUpSheetDrag(this._root.querySelector(".handle"));
     this._setUpDrag(this._content);
     new ResizeObserver(() => this._onResize()).observe(this);
-    customElements.whenDefined("ha-menu-button").then(() => {
-      this._menuButton = document.createElement("ha-menu-button");
-      this._menuButton.hass = this._hass;
-      this._menuButton.narrow = this._narrow;
-      this._root.querySelector(".menu").appendChild(this._menuButton);
-    });
     this._setUpMap();
     if (this._hass) this._render();
+    this._openSettingsFromEntry();
   }
 
   // --- layout -------------------------------------------------------------
 
-  _syncPin() {
-    const pin = this._root?.querySelector(".pin");
-    if (!pin || !this._hass) return;
-    pin.hidden = !this._hass.user?.is_admin;
-    this._inSidebar = Boolean(this._hass.panels?.[PANEL_URL_PATH]?.show_in_sidebar);
-    const label = this._inSidebar ? this._t.unpinSidebar : this._t.pinSidebar;
-    pin.innerHTML = icon(this._inSidebar ? "pinned" : "pin");
-    pin.title = label;
-    pin.setAttribute("aria-label", label);
-    pin.setAttribute("aria-pressed", String(this._inSidebar));
+  disconnectedCallback() {
+    if (this._kiosk) {
+      this._kiosk = false;
+      window.dispatchEvent(new CustomEvent("hass-kiosk-mode", { detail: { enable: false } }));
+    }
+    this._unsubSidebar?.then((unsub) => unsub()).catch(() => {});
+    this._unsubSidebar = undefined;
+  }
+
+  // Like Music Assistant and ha-app-mahjong: HA drops its sidebar while the map
+  // is open, and the rail's HA icon brings it back as a drawer. Kiosk mode is
+  // not stored, so leaving the panel restores the sidebar; one set by someone
+  // else is left alone.
+  _enterKiosk() {
+    if (this._kiosk || !this.isConnected || !this._hass || this._hass.kioskMode) return;
+    this._kiosk = true;
+    window.dispatchEvent(new CustomEvent("hass-kiosk-mode", { detail: { enable: true } }));
+  }
+
+  // The sidebar item is opt-in per user: panel.py registers the panel hidden by
+  // default (default_visible: false), which HA's sidebar shows only while the
+  // user's own panelOrder lists it.
+  _subscribeSidebar() {
+    if (this._unsubSidebar || !this.isConnected || !this._hass) return;
+    this._unsubSidebar = this._hass.connection.subscribeMessage(
+      ({ value }) => {
+        this._sidebar = value || {};
+        this._inSidebar =
+          (this._sidebar.panelOrder || []).includes(PANEL_URL_PATH) &&
+          !(this._sidebar.hiddenPanels || []).includes(PANEL_URL_PATH);
+        if (this._tab === "settings") this._render();
+      },
+      { type: "frontend/subscribe_user_data", key: SIDEBAR_KEY }
+    );
+  }
+
+  _setInSidebar(show) {
+    const order = (this._sidebar.panelOrder || []).filter((path) => path !== PANEL_URL_PATH);
+    const hidden = (this._sidebar.hiddenPanels || []).filter((path) => path !== PANEL_URL_PATH);
+    this._hass.callWS({
+      type: "frontend/set_user_data",
+      key: SIDEBAR_KEY,
+      value: {
+        ...this._sidebar,
+        panelOrder: show ? [...order, PANEL_URL_PATH] : order,
+        hiddenPanels: hidden,
+      },
+    });
+  }
+
+  // The entry's gear on the integration page links here with ?config_entry=.
+  _openSettingsFromEntry() {
+    if (!new URLSearchParams(location.search).has("config_entry")) return;
+    if (!this._open || this._tab !== "settings") this._openTab("settings");
   }
 
   _onResize() {
@@ -821,6 +847,7 @@ class NaverMapPanel extends HTMLElement {
       this._drawPlaces();
       return;
     }
+    if (this._tab === "settings") return; // the map keeps what it shows
     const t = this._t;
     this._map.editableLocations = [
       ...this._hereMarkers(),
@@ -1373,6 +1400,10 @@ class NaverMapPanel extends HTMLElement {
   }
 
   _onChange(ev) {
+    if (ev.target.dataset.setting === "sidebar") {
+      this._setInSidebar(ev.target.checked);
+      return;
+    }
     const { rename, move } = ev.target.dataset;
     if (rename) {
       this._renameSaved(rename, ev.target.value);
@@ -1674,10 +1705,23 @@ class NaverMapPanel extends HTMLElement {
       place: () => this._renderPlaceTab(),
       route: () => this._renderRouteTab(),
       saved: () => this._renderSavedTab(),
+      settings: () => this._renderSettingsTab(),
     };
     this._content.innerHTML = this._open ? renderers[this._tab]() : "";
     // The controls' height may have changed ("min" fits them).
     if (!this._layout.classList.contains("dragging")) this._applySheet();
+  }
+
+  _renderSettingsTab() {
+    const t = this._t;
+    return `
+      <div class="sheet-head">
+        <label class="setting">
+          <span><b>${t.sidebarSetting}</b><small class="muted">${t.sidebarSettingHint}</small></span>
+          <input type="checkbox" role="switch" data-setting="sidebar"
+            ${this._inSidebar ? "checked" : ""} ${this._sidebar ? "" : "disabled"}>
+        </label>
+      </div>`;
   }
 
   _renderPlaceTab() {
@@ -2189,13 +2233,9 @@ const STYLE = `
   .nav-tab { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; padding: 8px 0;
     border: none; background: none; color: var(--secondary-text-color); font-size: 11px; cursor: pointer; border-radius: 12px; }
   .nav-tab.active { color: var(--primary-color); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
-  .menu { display: none; }
-  .ha-toggle, .pin { margin-top: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+  .ha-toggle { margin-top: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
     border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
-  .pin[hidden] { display: none; }
-  .pin:not([hidden]) ~ .ha-toggle { margin-top: 0; }
-  .pin[aria-pressed="true"] { color: var(--primary-color); }
-  .ha-toggle:hover, .pin:hover { color: var(--primary-text-color); background: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.06); }
+  .ha-toggle:hover { color: var(--primary-text-color); background: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.06); }
   /* min-width: 0 keeps wide rows (e.g. the category chips) scrolling inside the sheet. */
   .sheet { grid-area: sheet; display: flex; flex-direction: column; min-height: 0; min-width: 0;
     border-right: 1px solid var(--divider-color); background: var(--primary-background-color); }
@@ -2221,20 +2261,19 @@ const STYLE = `
     padding: 0 0 var(--safe-area-inset-bottom, 0px);
     border-top: 1px solid var(--divider-color); }
   :host(.compact) .nav-tabs { flex-direction: row; flex: 1; justify-content: space-around; }
-  :host(.compact) .ha-toggle { display: none; }
-  /* Top right, clear of the map's zoom buttons; under the menu button when it shows. */
-  :host(.compact) .pin { position: absolute; top: 8px; right: 8px; z-index: 2; margin: 0;
+  /* Top right, clear of the map's zoom buttons. */
+  :host(.compact) .ha-toggle { position: absolute; top: 8px; right: 8px; z-index: 2; margin: 0;
     background: var(--card-background-color); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
-  :host(.compact.narrow) .pin { top: 64px; }
-  :host(.compact) .menu { display: block; position: absolute; top: 8px; right: 8px; z-index: 2; border-radius: 50%;
-    background: var(--card-background-color); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
-  :host(.compact:not(.narrow)) .menu { display: none; }
   :host(.compact) .sheet { border-right: none; border-radius: 16px 16px 0 0; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
     z-index: 1; margin-top: -16px; }
   :host(.compact) .handle { display: flex; justify-content: center; padding: 8px 0 4px; cursor: grab; touch-action: none; }
   .handle span { width: 40px; height: 4px; border-radius: 2px; background: var(--divider-color); }
   :host(.compact) .content { padding-top: 4px; padding-bottom: 12px; }
 
+  .setting { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px;
+    background: var(--card-background-color); cursor: pointer; }
+  .setting span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .setting input { width: 20px; height: 20px; accent-color: var(--primary-color); }
   input, select { min-width: 0; padding: 10px; border-radius: 8px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); color: var(--primary-text-color); font: inherit; }
   button { font: inherit; color: inherit; cursor: pointer; }
