@@ -37,6 +37,7 @@ const ICONS = {
   hours: "mdi:clock-outline",
   refresh: "mdi:refresh",
   reviews: "mdi:comment-text-outline",
+  homeAssistant: "mdi:home-assistant",
 };
 const PLACE_FLAGS = ["booking", "order", "delivery", "naver_pay"];
 // Category shortcuts under the search bar (naver_map.search_nearby categories),
@@ -480,7 +481,11 @@ class NaverMapPanel extends HTMLElement {
     this._root.innerHTML = `
       <style>${STYLE}</style>
       <div class="layout closed">
-        <nav class="nav"><span class="menu"></span><div class="nav-tabs"></div></nav>
+        <nav class="nav">
+          <div class="nav-tabs"></div>
+          <span class="menu"></span>
+          <button class="ha-toggle" title="Home Assistant" aria-label="Home Assistant">${icon("homeAssistant")}</button>
+        </nav>
         <section class="sheet">
           <div class="handle" title=""><span></span></div>
           <div class="content"></div>
@@ -504,6 +509,11 @@ class NaverMapPanel extends HTMLElement {
       if (query === "place") this._searchPlaces();
       else this._search(query);
     });
+    // Like Music Assistant's rail: HA's sidebar toggle at the bottom. HA handles
+    // the event for every sidebar mode, so it works where ha-menu-button hides.
+    this._root.querySelector(".ha-toggle").addEventListener("click", () =>
+      this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }))
+    );
     this._setUpSheetDrag(this._root.querySelector(".handle"));
     this._setUpDrag(this._content);
     new ResizeObserver(() => this._onResize()).observe(this);
@@ -2146,6 +2156,10 @@ const STYLE = `
   .nav-tab { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 64px; padding: 8px 0;
     border: none; background: none; color: var(--secondary-text-color); font-size: 11px; cursor: pointer; border-radius: 12px; }
   .nav-tab.active { color: var(--primary-color); background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12); }
+  .menu { display: none; }
+  .ha-toggle { margin-top: auto; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center;
+    border: none; border-radius: 50%; background: none; color: var(--secondary-text-color); }
+  .ha-toggle:hover { color: var(--primary-text-color); background: rgba(var(--rgb-primary-text-color, 0, 0, 0), 0.06); }
   /* min-width: 0 keeps wide rows (e.g. the category chips) scrolling inside the sheet. */
   .sheet { grid-area: sheet; display: flex; flex-direction: column; min-height: 0; min-width: 0;
     border-right: 1px solid var(--divider-color); background: var(--primary-background-color); }
@@ -2171,7 +2185,8 @@ const STYLE = `
     padding: 0 0 var(--safe-area-inset-bottom, 0px);
     border-top: 1px solid var(--divider-color); }
   :host(.compact) .nav-tabs { flex-direction: row; flex: 1; justify-content: space-around; }
-  :host(.compact) .menu { position: absolute; top: 8px; right: 8px; z-index: 2; border-radius: 50%;
+  :host(.compact) .ha-toggle { display: none; }
+  :host(.compact) .menu { display: block; position: absolute; top: 8px; right: 8px; z-index: 2; border-radius: 50%;
     background: var(--card-background-color); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
   :host(.compact:not(.narrow)) .menu { display: none; }
   :host(.compact) .sheet { border-right: none; border-radius: 16px 16px 0 0; box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
